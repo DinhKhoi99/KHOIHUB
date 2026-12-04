@@ -1,0 +1,15 @@
+{
+  "name": "khoihub-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm --workspace @khoihub/web run dev",
+    "build:web": "npm --workspace @khoihub/web run build",
+    "start:web": "npm --workspace @khoihub/web run start",
+    "test:web": "npm --workspace @khoihub/web run test"
+  }
+}

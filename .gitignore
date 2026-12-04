@@ -1,0 +1,37 @@
+# KHOIHUB .gitignore
+
+# Python
+services/api/.venv/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Node / Next.js
+node_modules/
+apps/web/.next/
+apps/web/out/
+apps/web/coverage/
+*.tsbuildinfo
+
+# Local runtime & user data (NEVER commit downloads, DBs, logs, or secrets)
+.env
+.env.local
+storage/downloads/*
+!storage/downloads/.gitkeep
+storage/temp/*
+!storage/temp/.gitkeep
+storage/thumbnails/*
+!storage/thumbnails/.gitkeep
+storage/database/*
+!storage/database/.gitkeep
+storage/logs/*
+!storage/logs/.gitkeep
+
+# Workspace-local portable binaries
+tools/ffmpeg/bin/
+tools/ffmpeg/*.zip
+
+# OS
+.DS_Store
+Thumbs.db
