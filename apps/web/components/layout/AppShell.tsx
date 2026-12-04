@@ -41,6 +41,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setLanguage,
     t,
     health,
+    wakingBackend,
     isStaticPreview,
     authStatus,
     refreshAuth,
@@ -225,6 +226,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Page Body or LAN Auth Gate */}
         <main className="flex-1 px-3 sm:px-6 pt-4 pb-36 md:pb-16">
           <div className="max-w-7xl mx-auto">
+            {wakingBackend && (
+              <div className="mb-4 rounded-2xl px-4 py-3 liquid-pill-subtle border-blue-400/35 flex items-center gap-2.5 text-xs text-[var(--kh-text-secondary)]">
+                <Activity className="w-4 h-4 text-[var(--kh-accent)] animate-pulse shrink-0" />
+                <span>
+                  {language === "vi"
+                    ? "Đang đánh thức máy chủ KHOIHUB Cloud (Render Free thường mất ~30–50 giây ở lần truy cập đầu tiên sau khi ngủ)..."
+                    : "Waking up KHOIHUB Cloud Server (Render Free takes ~30–50s on the first request after sleeping)..."}
+                </span>
+              </div>
+            )}
             {isStaticPreview && (
               <div className="mb-4 rounded-2xl px-4 py-3 liquid-pill-subtle border-amber-400/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div className="flex items-start sm:items-center gap-2 text-[var(--kh-text-secondary)]">
@@ -256,7 +267,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </div>
                     <div>
                       <h1 className="text-lg font-semibold">
-                        {authStatus?.lan_access_enabled
+                        {authStatus?.cloud_mode
+                          ? language === "vi"
+                            ? "Mở khóa KHOIHUB Cloud"
+                            : "Unlock KHOIHUB Cloud"
+                          : authStatus?.lan_access_enabled
                           ? language === "vi"
                             ? "Xác thực truy cập LAN"
                             : "LAN Access Authentication"
@@ -270,10 +285,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </div>
                   </div>
 
-                  {authStatus?.lan_access_enabled ? (
+                  {authStatus?.cloud_mode || authStatus?.lan_access_enabled ? (
                     <form onSubmit={handleLanLogin} className="space-y-4">
                       <p className="text-sm text-[var(--kh-text-secondary)]">
-                        {language === "vi"
+                        {authStatus?.cloud_mode
+                          ? language === "vi"
+                            ? "Nhập mật khẩu truy cập KHOIHUB do chủ hệ thống cung cấp để bắt đầu tải video."
+                            : "Enter the KHOIHUB access password to start using KHOIHUB STREAM."
+                          : language === "vi"
                           ? "Nhập mật khẩu hoặc mã token LAN bạn đã thiết lập trên máy tính Windows để kết nối an toàn."
                           : "Enter the LAN access password or token configured on your Windows host PC."}
                       </p>

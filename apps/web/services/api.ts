@@ -13,6 +13,7 @@ import type {
 
 const API_PORT = process.env.NEXT_PUBLIC_API_PORT || "8000";
 const CUSTOM_API_STORAGE_KEY = "khoihub_custom_api_url";
+const AUTH_TOKEN_STORAGE_KEY = "khoihub_auth_token";
 
 export function getCustomApiUrl(): string {
   if (typeof window === "undefined") return "";
@@ -27,6 +28,25 @@ export function setCustomApiUrl(url: string): void {
   } else {
     window.localStorage.removeItem(CUSTOM_API_STORAGE_KEY);
   }
+}
+
+export function getStoredAuthToken(): string {
+  if (typeof window === "undefined") return "";
+  return (window.sessionStorage.getItem(AUTH_TOKEN_STORAGE_KEY) || "").trim();
+}
+
+export function setStoredAuthToken(token: string): void {
+  if (typeof window === "undefined") return;
+  const cleaned = token.trim();
+  if (cleaned) {
+    window.sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, cleaned);
+  } else {
+    window.sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+  }
+}
+
+export function hasConfiguredCloudApi(): boolean {
+  return Boolean(process.env.NEXT_PUBLIC_API_URL || getCustomApiUrl());
 }
 
 export function isStaticHostedOrigin(): boolean {
@@ -63,11 +83,13 @@ export class ApiError extends Error {
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const url = `${getApiBaseUrl()}${path}`;
+  const storedToken = getStoredAuthToken();
   const res = await fetch(url, {
     ...init,
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      ...(storedToken ? { "X-Khoihub-Token": storedToken } : {}),
       ...(init?.headers || {}),
     },
   });
@@ -91,14 +113,26 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 export const khoihubApi = {
   getHealth: () => apiFetch<HealthInfo>("/api/v1/health"),
   getAuthStatus: () => apiFetch<AuthStatus>("/api/v1/auth/status"),
-  login: (secret: string) =>
-    apiFetch<{ authenticated: boolean }>("/api/v1/auth/login", {
+  login: async (secret: string) => {
+    const res = await apiFetch<{ authenticated: boolean; cloud_mode?: boolean }>("/api/v1/auth/login", {
       method: "POST",
       body: JSON.stringify({ secret }),
-    }),
-  logout: () =>
-    apiFetch<{ authenticated: boolean }>("/api/v1/auth/logout", {
+    });
+    if (res.authenticated) {
+      setStoredAuthToken(secret);
+    }
+    return res;
+  },
+  logout: async () => {
+    setStoredAuthToken("");
+    return apiFetch<{ authenticated: boolean }>("/api/v1/auth/logout", {
       method: "POST",
+    });
+  },
+  issueTicket: (purpose: string) =>
+    apiFetch<{ ticket: string; expires_in: number }>("/api/v1/auth/ticket", {
+      method: "POST",
+      body: JSON.stringify({ purpose }),
     }),
 
   analyzeUrl: (url: string) =>
@@ -158,8 +192,30 @@ export const khoihubApi = {
       { method: "POST" }
     ),
 
-  getDownloadFileUrl: (jobId: string) =>
-    `${getApiBaseUrl()}/api/v1/downloads/${encodeURIComponent(jobId)}/file`,
+  getDownloadFileUrl: (jobId: string, ticket?: string) => {
+    const base = `${getApiBaseUrl()}/api/v1/downloads/${encodeURIComponent(jobId)}/file`;
+    return ticket ? `${base}?ticket=${encodeURIComponent(ticket)}` : base;
+  },
+
+  triggerFileDownload: async (jobId: string, filename?: string | null, needsTicket = false) => {
+    let ticket = "";
+    if (needsTicket || Boolean(getStoredAuthToken())) {
+      try {
+        const res = await khoihubApi.issueTicket(`file:${jobId}`);
+        ticket = res.ticket;
+      } catch {
+        // Fallback to cookie-based download
+      }
+    }
+    const url = khoihubApi.getDownloadFileUrl(jobId, ticket || undefined);
+    const a = document.createElement("a");
+    a.href = url;
+    if (filename) a.download = filename;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
 
   getHistory: (params?: { status?: string; platform?: string; search?: string }) => {
     const qs = new URLSearchParams();
@@ -197,5 +253,8 @@ export const khoihubApi = {
       { method: "POST" }
     ),
 
-  getEventsUrl: () => `${getApiBaseUrl()}/api/v1/events`,
+  getEventsUrl: (ticket?: string) => {
+    const base = `${getApiBaseUrl()}/api/v1/events`;
+    return ticket ? `${base}?ticket=${encodeURIComponent(ticket)}` : base;
+  },
 };

@@ -162,6 +162,7 @@ export interface AuthStatus {
   authenticated: boolean;
   auth_required: boolean;
   lan_access_enabled: boolean;
+  cloud_mode?: boolean;
 }
 
 export interface HealthInfo {
@@ -200,6 +201,8 @@ export interface SystemInfo {
   local_api_url: string;
   lan_web_urls: string[];
   lan_access_enabled: boolean;
+  cloud_mode?: boolean;
+  file_ttl_minutes?: number;
   active_jobs: number;
   storage: StorageInfo;
   pwa_https_notice: string;

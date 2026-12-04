@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import shutil
 from pathlib import Path
 from sqlalchemy.orm import Session
 
 from app.core.config import get_config
 from app.core.security import SecurityError, safe_resolve_under
+from app.models.entities import DownloadJob
 from app.schemas.api import StorageInfo
 from app.services.settings_service import get_active_download_dir
 
@@ -90,3 +92,36 @@ def resolve_verified_download_file(db: Session, stored_path: str) -> Path:
         except SecurityError:
             continue
     raise SecurityError("Requested file is not accessible within the authorized downloads directory.")
+
+
+def cleanup_expired_downloads(db: Session, ttl_minutes: int) -> int:
+    """
+    In Cloud Mode (ttl_minutes > 0), remove completed media files older than ttl_minutes
+    to protect free-tier ephemeral storage while preserving history rows.
+    Never removes anything when ttl_minutes <= 0 (local PC mode).
+    """
+    if ttl_minutes <= 0:
+        return 0
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=ttl_minutes)
+    expired = (
+        db.query(DownloadJob)
+        .filter(
+            DownloadJob.status == "completed",
+            DownloadJob.completed_at.is_not(None),
+            DownloadJob.completed_at < cutoff,
+            DownloadJob.output_path.is_not(None),
+        )
+        .all()
+    )
+    removed = 0
+    for job in expired:
+        if not job.output_path:
+            continue
+        try:
+            verified = resolve_verified_download_file(db, job.output_path)
+            if verified.is_file():
+                verified.unlink(missing_ok=True)
+                removed += 1
+        except SecurityError:
+            pass
+    return removed

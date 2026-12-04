@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.binaries import (
+    find_deno,
     find_ffmpeg,
     find_ffprobe,
     find_node,
@@ -68,6 +69,7 @@ def get_system_info(db: Session) -> SystemInfoResponse:
     ffmpeg_path = find_ffmpeg()
     ffprobe_path = find_ffprobe()
     node_path = find_node()
+    deno_path = find_deno()
     ytdlp_path = find_ytdlp_executable()
 
     return SystemInfoResponse(
@@ -85,7 +87,9 @@ def get_system_info(db: Session) -> SystemInfoResponse:
         local_web_url=f"http://localhost:{cfg.web_port}",
         local_api_url=f"http://127.0.0.1:{cfg.api_port}",
         lan_web_urls=[f"http://{ip}:{cfg.web_port}" for ip in lan_ips],
-        lan_access_enabled=settings.lan_access_enabled,
+        lan_access_enabled=settings.lan_access_enabled or cfg.cloud_mode,
+        cloud_mode=cfg.cloud_mode,
+        file_ttl_minutes=cfg.file_ttl_minutes,
         active_jobs=health.active_jobs,
         storage=storage,
         pwa_https_notice=PWA_HTTPS_NOTICE,
@@ -93,6 +97,7 @@ def get_system_info(db: Session) -> SystemInfoResponse:
             "ffmpeg": str(ffmpeg_path) if ffmpeg_path else None,
             "ffprobe": str(ffprobe_path) if ffprobe_path else None,
             "node": str(node_path) if node_path else None,
+            "deno": str(deno_path) if deno_path else None,
             "yt_dlp": str(ytdlp_path) if ytdlp_path else None,
         },
     )

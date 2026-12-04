@@ -43,21 +43,37 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # Allow localhost and private RFC1918 LAN web origins strictly on standard ports
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[
-            f"http://localhost:{cfg.web_port}",
-            f"http://127.0.0.1:{cfg.web_port}",
-            f"https://localhost:{cfg.web_port}",
-        ],
-        allow_origin_regex=(
+    # Allow localhost, private RFC1918 LAN, and (only when cloud_mode=True) configured cloud origins
+    extra_origins = [
+        o.strip().rstrip("/")
+        for o in (cfg.cors_origins or "").split(",")
+        if o.strip()
+    ]
+    base_origins = [
+        f"http://localhost:{cfg.web_port}",
+        f"http://127.0.0.1:{cfg.web_port}",
+        f"https://localhost:{cfg.web_port}",
+        *extra_origins,
+    ]
+    if cfg.cloud_mode:
+        origin_regex = (
+            r"^https://([a-zA-Z0-9-]+\.vercel\.app|[a-zA-Z0-9-]+\.github\.io)$|"
+            r"^https?://(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
+            r"172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3})(:\d+)?$"
+        )
+    else:
+        origin_regex = (
             r"^https?://("
             r"192\.168\.\d{1,3}\.\d{1,3}|"
             r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|"
             r"172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}"
             r")(:\d+)?$"
-        ),
+        )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=base_origins,
+        allow_origin_regex=origin_regex,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Authorization", "X-Khoihub-Token"],

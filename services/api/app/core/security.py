@@ -239,6 +239,39 @@ def verify_session_cookie_value(cookie_val: str, stored_hash: str) -> bool:
     return hmac.compare_digest(cookie_val, expected)
 
 
+def create_signed_ticket(stored_hash: str, purpose: str, ttl_seconds: int = 300) -> str:
+    """
+    Create a short-lived HMAC-signed ticket scoped to a single purpose (e.g. 'sse' or 'file:<job_id>').
+    Allows cross-origin EventSource and mobile <a download> without putting master secrets in URLs.
+    """
+    import time
+
+    exp = int(time.time()) + max(30, min(ttl_seconds, 1800))
+    payload = f"{purpose}:{exp}"
+    sig = hmac.new(stored_hash.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    return f"{exp}.{sig}"
+
+
+def verify_signed_ticket(ticket: str, stored_hash: str, expected_purpose: str) -> bool:
+    import time
+
+    if not ticket or not stored_hash or "." not in ticket:
+        return False
+    parts = ticket.split(".", 1)
+    if len(parts) != 2:
+        return False
+    exp_str, sig = parts
+    try:
+        exp = int(exp_str)
+    except ValueError:
+        return False
+    if exp < int(time.time()):
+        return False
+    payload = f"{expected_purpose}:{exp}"
+    expected_sig = hmac.new(stored_hash.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    return hmac.compare_digest(sig, expected_sig)
+
+
 def validate_download_directory(path_str: str) -> Path:
     """Ensure user-chosen download directory is an absolute local path without traversal tricks."""
     if not path_str or "\x00" in path_str:

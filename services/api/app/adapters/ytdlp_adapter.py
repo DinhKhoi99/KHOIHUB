@@ -5,7 +5,7 @@ from typing import Any, Optional
 
 import yt_dlp  # type: ignore
 
-from app.core.binaries import find_ffmpeg, find_node
+from app.core.binaries import find_deno, find_ffmpeg, find_node
 from app.core.logging import get_logger
 from app.schemas.api import FormatItem
 
@@ -29,9 +29,15 @@ def build_ytdlp_base_options() -> dict[str, Any]:
         "remote_components": ["ejs:github"],
     }
 
+    js_runtimes: dict[str, dict[str, str]] = {}
+    deno_exe = find_deno()
+    if deno_exe:
+        js_runtimes["deno"] = {"path": str(deno_exe)}
     node_exe = find_node()
     if node_exe:
-        opts["js_runtimes"] = {"node": {"path": str(node_exe)}}
+        js_runtimes["node"] = {"path": str(node_exe)}
+    if js_runtimes:
+        opts["js_runtimes"] = js_runtimes
 
     ffmpeg_exe = find_ffmpeg()
     if ffmpeg_exe:
@@ -55,6 +61,9 @@ def build_ytdlp_cli_base_args() -> list[str]:
         "--remote-components",
         "ejs:github",
     ]
+    deno_exe = find_deno()
+    if deno_exe:
+        args.extend(["--js-runtimes", f"deno:{deno_exe}"])
     node_exe = find_node()
     if node_exe:
         args.extend(["--js-runtimes", f"node:{node_exe}"])

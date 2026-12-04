@@ -16,13 +16,16 @@ from sse_starlette.sse import EventSourceResponse
 from app.adapters.ytdlp_adapter import ExtractionError
 from app.api.v1.deps import (
     SESSION_COOKIE_NAME,
+    check_login_rate_limit,
     extract_client_ip,
     is_authenticated_request,
     require_access,
     require_local_only,
 )
+from app.core.config import get_config
 from app.core.security import (
     SecurityError,
+    create_signed_ticket,
     derive_session_cookie_value,
     is_ip_loopback,
     is_ip_private_lan,
@@ -42,6 +45,8 @@ from app.schemas.api import (
     SettingsPayload,
     SettingsUpdateRequest,
     SystemInfoResponse,
+    TicketRequest,
+    TicketResponse,
 )
 from app.services.analyzer_service import (
     SOURCE_QUALITY_NOTICE,
@@ -86,7 +91,18 @@ def health_endpoint(db: Session = Depends(get_db)) -> HealthResponse:
 
 @router.get("/auth/status", response_model=AuthStatusResponse, tags=["Auth"])
 def auth_status_endpoint(request: Request, db: Session = Depends(get_db)) -> AuthStatusResponse:
+    cfg = get_config()
     settings = get_settings(db)
+    if cfg.cloud_mode:
+        _, authed, auth_req = is_authenticated_request(request, db)
+        return AuthStatusResponse(
+            is_local_client=False,
+            authenticated=authed,
+            auth_required=auth_req,
+            lan_access_enabled=True,
+            cloud_mode=True,
+        )
+
     client_ip = extract_client_ip(request)
     if is_ip_loopback(client_ip):
         return AuthStatusResponse(
@@ -94,6 +110,7 @@ def auth_status_endpoint(request: Request, db: Session = Depends(get_db)) -> Aut
             authenticated=True,
             auth_required=False,
             lan_access_enabled=settings.lan_access_enabled,
+            cloud_mode=False,
         )
     if not is_ip_private_lan(client_ip):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Public IP access denied.")
@@ -103,6 +120,7 @@ def auth_status_endpoint(request: Request, db: Session = Depends(get_db)) -> Aut
             authenticated=False,
             auth_required=True,
             lan_access_enabled=False,
+            cloud_mode=False,
         )
     _, authed, auth_req = is_authenticated_request(request, db)
     return AuthStatusResponse(
@@ -110,6 +128,7 @@ def auth_status_endpoint(request: Request, db: Session = Depends(get_db)) -> Aut
         authenticated=authed,
         auth_required=auth_req,
         lan_access_enabled=settings.lan_access_enabled,
+        cloud_mode=False,
     )
 
 
@@ -120,34 +139,61 @@ def auth_login_endpoint(
     response: Response,
     db: Session = Depends(get_db),
 ) -> dict:
+    cfg = get_config()
     client_ip = extract_client_ip(request)
-    if not is_ip_private_lan(client_ip):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Public IP access denied.")
-    settings = get_settings(db)
-    if not is_ip_loopback(client_ip) and not settings.lan_access_enabled:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="LAN Access is disabled.")
+    check_login_rate_limit(client_ip)
+
+    if not cfg.cloud_mode:
+        if not is_ip_private_lan(client_ip):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Public IP access denied.")
+        settings = get_settings(db)
+        if not is_ip_loopback(client_ip) and not settings.lan_access_enabled:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="LAN Access is disabled.")
+
     if not verify_access_secret(db, payload.secret):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access password/token.")
 
     stored_hash = get_stored_secret_hash(db)
     assert stored_hash is not None
     cookie_value = derive_session_cookie_value(stored_hash)
+    is_https = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=cookie_value,
         httponly=True,
-        samesite="lax",
-        secure=request.url.scheme == "https",
+        samesite="none" if (cfg.cloud_mode and is_https) else "lax",
+        secure=is_https,
         max_age=7 * 24 * 3600,
         path="/",
     )
-    return {"authenticated": True}
+    return {"authenticated": True, "cloud_mode": cfg.cloud_mode}
 
 
 @router.post("/auth/logout", tags=["Auth"])
 def auth_logout_endpoint(response: Response) -> dict:
     response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
     return {"authenticated": False}
+
+
+@router.post(
+    "/auth/ticket",
+    response_model=TicketResponse,
+    dependencies=[Depends(require_access)],
+    tags=["Auth"],
+)
+def issue_ticket_endpoint(
+    payload: TicketRequest,
+    db: Session = Depends(get_db),
+) -> TicketResponse:
+    """Issue a short-lived scoped ticket for SSE or file download (works across origins on iOS/Android)."""
+    purpose = payload.purpose.strip()
+    if purpose != "sse" and not purpose.startswith("file:"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported ticket purpose.")
+    stored_hash = get_stored_secret_hash(db)
+    if not stored_hash:
+        return TicketResponse(ticket="", expires_in=0)
+    ttl = 600 if purpose.startswith("file:") else 180
+    return TicketResponse(ticket=create_signed_ticket(stored_hash, purpose, ttl_seconds=ttl), expires_in=ttl)
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +387,6 @@ async def _file_chunk_generator(file_path: Path, start: int, end: int) -> AsyncI
 
 @router.get(
     "/downloads/{job_id}/file",
-    dependencies=[Depends(require_access)],
     tags=["Downloads"],
 )
 async def stream_download_file_endpoint(
@@ -353,7 +398,14 @@ async def stream_download_file_endpoint(
     """
     Stream completed media file in 1 MiB chunks with HTTP Range support.
     Never loads full video into RAM and strictly validates path within downloads directory.
+    Accepts cookie, Bearer/X-Khoihub-Token header, or scoped short-lived ?ticket=.
     """
+    _, authed, _ = is_authenticated_request(request, db, ticket_purpose=f"file:{job_id}")
+    if not authed:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required to download this file.",
+        )
     job = db.get(DownloadJob, job_id)
     if not job or job.status != "completed" or not job.output_path:
         raise HTTPException(
@@ -488,6 +540,13 @@ def get_settings_endpoint(db: Session = Depends(get_db)) -> SettingsPayload:
 def update_settings_endpoint(
     payload: SettingsUpdateRequest, db: Session = Depends(get_db)
 ) -> dict:
+    cfg = get_config()
+    if cfg.cloud_mode:
+        # In Cloud Mode, prevent remote clients from altering server storage path or disabling auth
+        payload.download_directory = None
+        payload.lan_access_enabled = None
+        payload.access_auth_enabled = None
+        payload.new_access_secret = None
     try:
         updated, generated_secret = update_settings(db, payload)
     except SecurityError as exc:
@@ -533,10 +592,15 @@ async def update_engine_endpoint(
 
 @router.get(
     "/events",
-    dependencies=[Depends(require_access)],
     tags=["Realtime"],
 )
-async def sse_events_endpoint(request: Request) -> EventSourceResponse:
+async def sse_events_endpoint(request: Request, db: Session = Depends(get_db)) -> EventSourceResponse:
+    _, authed, _ = is_authenticated_request(request, db, ticket_purpose="sse")
+    if not authed:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required for live SSE stream.",
+        )
     async def event_generator():
         yield {"event": "connected", "data": '{"status":"connected"}'}
         async for message in event_bus.subscribe():

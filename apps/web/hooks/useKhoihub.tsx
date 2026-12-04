@@ -11,7 +11,14 @@ import React, {
 } from "react";
 import { DICTIONARY, type AppLanguage } from "@khoihub/shared";
 import { useTheme } from "@khoihub/ui";
-import { ApiError, getCustomApiUrl, isStaticHostedOrigin, khoihubApi } from "@/services/api";
+import {
+  ApiError,
+  getCustomApiUrl,
+  getStoredAuthToken,
+  hasConfiguredCloudApi,
+  isStaticHostedOrigin,
+  khoihubApi,
+} from "@/services/api";
 import type { AppSettings, AuthStatus, DownloadJob, HealthInfo } from "@/types/api";
 
 export interface ToastItem {
@@ -30,6 +37,7 @@ interface KhoihubContextValue {
   updateSettingsLocal: (next: AppSettings) => void;
   health: HealthInfo | null;
   backendOffline: boolean;
+  wakingBackend: boolean;
   isStaticPreview: boolean;
   authStatus: AuthStatus | null;
   refreshAuth: () => Promise<void>;
@@ -57,6 +65,7 @@ export function KhoihubProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [backendOffline, setBackendOffline] = useState(false);
+  const [wakingBackend, setWakingBackend] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
   const [sseConnected, setSseConnected] = useState(false);
@@ -120,23 +129,30 @@ export function KhoihubProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshHealth = useCallback(async () => {
-    if (isStaticHostedOrigin() && !getCustomApiUrl()) {
+    if (isStaticHostedOrigin() && !hasConfiguredCloudApi()) {
       setHealth(null);
       setBackendOffline(true);
-      return;
+      setWakingBackend(false);
+      return false;
     }
     try {
       const h = await khoihubApi.getHealth();
       setHealth(h);
       setBackendOffline(false);
+      setWakingBackend(false);
+      return true;
     } catch {
       setHealth(null);
       setBackendOffline(true);
+      if (hasConfiguredCloudApi()) {
+        setWakingBackend(true);
+      }
+      return false;
     }
   }, []);
 
   const refreshAuth = useCallback(async () => {
-    if (isStaticHostedOrigin() && !getCustomApiUrl()) {
+    if (isStaticHostedOrigin() && !hasConfiguredCloudApi()) {
       setAuthStatus(null);
       return;
     }
@@ -185,12 +201,28 @@ export function KhoihubProvider({ children }: { children: React.ReactNode }) {
     [setLanguage, setTheme]
   );
 
-  // Initial load + periodic health heartbeat
+  // Initial load + Render Free cold-start wake-up retry + periodic heartbeat
   useEffect(() => {
-    refreshHealth();
-    refreshAuth();
-    const timer = window.setInterval(refreshHealth, 20000);
-    return () => window.clearInterval(timer);
+    let active = true;
+    let wakeTimer: number | null = null;
+
+    const bootstrap = async () => {
+      const ok = await refreshHealth();
+      if (!active) return;
+      if (ok) {
+        await refreshAuth();
+      } else if (hasConfiguredCloudApi()) {
+        wakeTimer = window.setTimeout(bootstrap, 4500);
+      }
+    };
+
+    bootstrap();
+    const timer = window.setInterval(refreshHealth, 25000);
+    return () => {
+      active = false;
+      if (wakeTimer) window.clearTimeout(wakeTimer);
+      window.clearInterval(timer);
+    };
   }, [refreshAuth, refreshHealth]);
 
   // Load protected data & subscribe to SSE once authenticated
@@ -210,10 +242,20 @@ export function KhoihubProvider({ children }: { children: React.ReactNode }) {
     let closed = false;
     let reconnectTimer: number | null = null;
 
-    const connectSse = () => {
+    const connectSse = async () => {
       if (closed) return;
       try {
-        const es = new EventSource(khoihubApi.getEventsUrl(), { withCredentials: true });
+        let ticket: string | undefined;
+        if (authStatus.auth_required || Boolean(getStoredAuthToken())) {
+          try {
+            const res = await khoihubApi.issueTicket("sse");
+            if (res.ticket) ticket = res.ticket;
+          } catch {
+            // Fallback to cookie-based SSE
+          }
+        }
+        if (closed) return;
+        const es = new EventSource(khoihubApi.getEventsUrl(ticket), { withCredentials: true });
         eventSourceRef.current = es;
 
         es.addEventListener("connected", () => {
@@ -233,7 +275,7 @@ export function KhoihubProvider({ children }: { children: React.ReactNode }) {
           setSseConnected(false);
           es.close();
           if (!closed) {
-            reconnectTimer = window.setTimeout(connectSse, 3000);
+            reconnectTimer = window.setTimeout(connectSse, 3500);
           }
         };
       } catch {
@@ -273,7 +315,8 @@ export function KhoihubProvider({ children }: { children: React.ReactNode }) {
     updateSettingsLocal,
     health,
     backendOffline,
-    isStaticPreview: isStaticHostedOrigin() && !getCustomApiUrl(),
+    wakingBackend,
+    isStaticPreview: isStaticHostedOrigin() && !hasConfiguredCloudApi(),
     authStatus,
     refreshAuth,
     jobs,

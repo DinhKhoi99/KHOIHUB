@@ -45,6 +45,18 @@ def find_ffprobe() -> Optional[Path]:
     )
 
 
+def find_deno() -> Optional[Path]:
+    cfg = get_config()
+    which_path = shutil.which("deno")
+    return _first_existing(
+        [
+            cfg.deno_path or None,
+            which_path,
+            "/usr/local/bin/deno",
+        ]
+    )
+
+
 def find_node() -> Optional[Path]:
     cfg = get_config()
     which_path = shutil.which("node")

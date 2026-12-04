@@ -208,6 +208,16 @@ class AuthStatusResponse(BaseModel):
     authenticated: bool
     auth_required: bool
     lan_access_enabled: bool
+    cloud_mode: bool = False
+
+
+class TicketRequest(BaseModel):
+    purpose: str = Field(..., min_length=3, max_length=128)
+
+
+class TicketResponse(BaseModel):
+    ticket: str
+    expires_in: int
 
 
 class HealthResponse(BaseModel):
@@ -246,6 +256,8 @@ class SystemInfoResponse(BaseModel):
     local_api_url: str
     lan_web_urls: list[str]
     lan_access_enabled: bool
+    cloud_mode: bool = False
+    file_ttl_minutes: int = 0
     active_jobs: int
     storage: StorageInfo
     pwa_https_notice: str

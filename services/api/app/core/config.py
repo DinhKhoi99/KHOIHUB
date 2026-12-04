@@ -33,14 +33,19 @@ class AppConfig(BaseSettings):
     web_port: int = 3000
 
     lan_access: bool = False
+    cloud_mode: bool = False
     access_token: str = ""
+    cors_origins: str = ""
 
     max_concurrent_downloads: int = 2
     preserve_original_streams: bool = True
+    file_ttl_minutes: int = 0
+    max_filesize_mb: int = 0
 
     ffmpeg_path: str = ""
     ffprobe_path: str = ""
     node_path: str = ""
+    deno_path: str = ""
 
     database_url: str = ""
 

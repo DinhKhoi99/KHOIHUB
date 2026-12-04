@@ -1,5 +1,7 @@
-# Optional Docker container for deploying KHOIHUB Backend (FastAPI + yt-dlp + FFmpeg + Node.js)
-# to a personal VPS, Render, or Railway instance if desired.
+# KHOIHUB Backend Container (Render Free / Oracle Cloud / Self-Hosted VPS)
+# Bundles Python 3.12 + FFmpeg/FFprobe + Deno (for yt-dlp YouTube 4K EJS) + FastAPI
+FROM denoland/deno:bin AS deno_bin
+
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -8,11 +10,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     KHOIHUB_STORAGE_DIR=/app/storage \
     KHOIHUB_DOWNLOADS_DIR=/app/storage/downloads \
     KHOIHUB_API_HOST=0.0.0.0 \
-    KHOIHUB_API_PORT=8000
+    KHOIHUB_API_PORT=8000 \
+    KHOIHUB_DENO_PATH=/usr/local/bin/deno
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg nodejs curl \
+    && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+
+COPY --from=deno_bin /deno /usr/local/bin/deno
 
 WORKDIR /app/services/api
 
@@ -25,4 +30,4 @@ RUN mkdir -p /app/storage/downloads /app/storage/temp /app/storage/thumbnails /a
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

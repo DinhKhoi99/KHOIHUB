@@ -25,7 +25,11 @@ from app.core.security import sanitize_windows_filename
 from app.database.session import get_session_factory
 from app.models.entities import DownloadJob
 from app.services.settings_service import get_active_download_dir, get_settings
-from app.services.storage_service import cleanup_job_temp_dir, cleanup_orphan_temp_files
+from app.services.storage_service import (
+    cleanup_expired_downloads,
+    cleanup_job_temp_dir,
+    cleanup_orphan_temp_files,
+)
 from app.workers.event_bus import event_bus
 
 logger = get_logger("download_worker")
@@ -161,7 +165,25 @@ class DownloadWorkerManager:
             target=self._dispatch_loop, name="khoihub-worker-dispatcher", daemon=True
         )
         self._dispatcher_thread.start()
+        if get_config().file_ttl_minutes > 0:
+            threading.Thread(
+                target=self._ttl_cleanup_loop, name="khoihub-ttl-cleaner", daemon=True
+            ).start()
         logger.info("DownloadWorkerManager started.")
+
+    def _ttl_cleanup_loop(self) -> None:
+        while not self._stop_event.wait(120.0):
+            ttl = get_config().file_ttl_minutes
+            if ttl <= 0:
+                continue
+            try:
+                SessionLocal = get_session_factory()
+                with SessionLocal() as db:
+                    removed = cleanup_expired_downloads(db, ttl)
+                if removed > 0:
+                    logger.info("Auto-TTL cleanup removed %d expired cloud file(s) (> %dm)", removed, ttl)
+            except Exception as exc:
+                logger.warning("Auto-TTL cleanup error: %s", exc)
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -371,6 +393,9 @@ class DownloadWorkerManager:
                 "-o",
                 out_template,
             ]
+
+            if cfg.max_filesize_mb > 0:
+                cmd.extend(["--max-filesize", f"{cfg.max_filesize_mb}M"])
 
             # Enforce FFmpeg stream copy (zero re-encoding) during merge
             if target_container == "mp4":

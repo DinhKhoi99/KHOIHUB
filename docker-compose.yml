@@ -1,0 +1,22 @@
+# Docker Compose for self-hosted Cloud VPS (e.g. Oracle Cloud Always Free ARM VM)
+# Run: KHOIHUB_ACCESS_TOKEN=YourStrongPassword docker compose up -d --build
+services:
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - KHOIHUB_CLOUD_MODE=true
+      - KHOIHUB_ACCESS_TOKEN=${KHOIHUB_ACCESS_TOKEN:?Set KHOIHUB_ACCESS_TOKEN in .env}
+      - KHOIHUB_CORS_ORIGINS=${KHOIHUB_CORS_ORIGINS:-}
+      - KHOIHUB_MAX_CONCURRENT_DOWNLOADS=2
+      - KHOIHUB_FILE_TTL_MINUTES=60
+      - KHOIHUB_PRESERVE_ORIGINAL_STREAMS=true
+    volumes:
+      - khoihub_storage:/app/storage
+
+volumes:
+  khoihub_storage:

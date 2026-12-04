@@ -281,15 +281,20 @@ export default function HistoryPage() {
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {item.status === "completed" && item.file_exists && (
-                  <a
-                    href={khoihubApi.getDownloadFileUrl(item.id)}
-                    download={item.output_filename || undefined}
+                  <LiquidButton
+                    variant="primary"
+                    size="sm"
+                    onClick={() =>
+                      khoihubApi.triggerFileDownload(
+                        item.id,
+                        item.output_filename,
+                        Boolean(authStatus?.auth_required)
+                      )
+                    }
                   >
-                    <LiquidButton variant="primary" size="sm">
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{language === "vi" ? "Tải về" : "Save"}</span>
-                    </LiquidButton>
-                  </a>
+                    <Download className="w-3.5 h-3.5" />
+                    <span>{language === "vi" ? "Tải về" : "Save"}</span>
+                  </LiquidButton>
                 )}
                 {item.status === "completed" && item.file_exists && isLocalClient && (
                   <LiquidButton

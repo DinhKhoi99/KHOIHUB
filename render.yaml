@@ -1,0 +1,27 @@
+# Render Blueprint for KHOIHUB Backend (Free Tier — $0/month, no credit card)
+# Usage: Push repo to GitHub -> Render Dashboard -> New -> Blueprint -> select repo
+services:
+  - type: web
+    name: khoihub-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./services/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: KHOIHUB_CLOUD_MODE
+        value: "true"
+      - key: KHOIHUB_MAX_CONCURRENT_DOWNLOADS
+        value: "1"
+      - key: KHOIHUB_FILE_TTL_MINUTES
+        value: "20"
+      - key: KHOIHUB_MAX_FILESIZE_MB
+        value: "1200"
+      - key: KHOIHUB_PRESERVE_ORIGINAL_STREAMS
+        value: "true"
+      - key: KHOIHUB_ACCESS_TOKEN
+        sync: false
+      - key: KHOIHUB_CORS_ORIGINS
+        value: ""

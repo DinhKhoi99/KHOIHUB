@@ -59,6 +59,7 @@ cd D:\app\TienLoi\KHOIHUB
 ## Documentation
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - [INSTALLATION.md](docs/INSTALLATION.md)
+- [CLOUD_DEPLOY.md](docs/CLOUD_DEPLOY.md) (Deploy 0 đồng lên Render Free + Vercel)
 - [API.md](docs/API.md)
 - [SECURITY.md](docs/SECURITY.md)
 - [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)

@@ -11,7 +11,7 @@ from app.core.config import get_config
 SECRET_PATTERNS = [
     re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)([^\s,;\"']+)"),
     re.compile(r"(?i)(x-khoihub-token\s*[:=]\s*)([^\s,;\"']+)"),
-    re.compile(r"(?i)(token|password|passwd|secret|cookie)\s*[:=]\s*([^\s&,;\"']+)"),
+    re.compile(r"(?i)(token|ticket|password|passwd|secret|cookie)\s*[:=]\s*([^\s&,;\"']+)"),
 ]
 
 

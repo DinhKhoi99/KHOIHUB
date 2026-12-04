@@ -307,15 +307,20 @@ export function JobCard({ job, onUpdated }: JobCardProps) {
           {/* Action Buttons (ZERO fake buttons) */}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             {job.status === "completed" && job.file_exists && (
-              <a
-                href={khoihubApi.getDownloadFileUrl(job.id)}
-                download={job.output_filename || undefined}
+              <LiquidButton
+                variant="primary"
+                size="sm"
+                onClick={() =>
+                  khoihubApi.triggerFileDownload(
+                    job.id,
+                    job.output_filename,
+                    Boolean(authStatus?.auth_required)
+                  )
+                }
               >
-                <LiquidButton variant="primary" size="sm">
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{language === "vi" ? "Tải về thiết bị" : "Download to Device"}</span>
-                </LiquidButton>
-              </a>
+                <Download className="w-3.5 h-3.5" />
+                <span>{language === "vi" ? "Tải về thiết bị" : "Download to Device"}</span>
+              </LiquidButton>
             )}
 
             {job.status === "completed" && job.file_exists && isLocalClient && (
